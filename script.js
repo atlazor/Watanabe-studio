@@ -1,94 +1,142 @@
-const language = document.querySelector('#language');
-const menu = document.querySelector('#menu');
-const nav = document.querySelector('#nav');
-const motion = document.querySelector('#motion');
-let paused = false;
-function updateMotion() {
-  document.documentElement.dataset.motion = paused ? 'paused' : 'running';
-  motion.setAttribute('aria-pressed', String(paused));
-  motion.textContent = current === 'ru' ? (paused ? 'Анимация на паузе' : 'Пауза анимации') : (paused ? 'Animation paused' : 'Pause animation');
-}
-let current = 'ru';
-try { if (localStorage.getItem('watanabe-language') === 'en') current = 'en'; } catch (_) {}
-function setLanguage(lang) {
-  current = lang;
-  document.documentElement.lang = lang;
-  document.querySelectorAll('[data-ru][data-en]').forEach(el => { el.textContent = el.dataset[lang]; });
-  language.textContent = lang === 'ru' ? 'RU / en' : 'ru / EN';
-  language.setAttribute('aria-label', lang === 'ru' ? 'Switch to English' : 'Переключить на русский');
-  nav.setAttribute('aria-label', lang === 'ru' ? 'Навигация' : 'Navigation');
-  document.querySelector('meta[name="description"]').content = lang === 'ru' ? 'WATANABE STUDIO — независимая студия сайтов, Telegram-ботов, дизайна и автоматизации.' : 'WATANABE STUDIO — independent creative studio for websites, Telegram bots, design and automation.';
-  updateMotion();
-  try { localStorage.setItem('watanabe-language', lang); } catch (_) {}
-}
-function closeMenu() { nav.classList.remove('open'); menu.setAttribute('aria-expanded','false'); }
-menu.addEventListener('click', () => { const opened = nav.classList.toggle('open'); menu.setAttribute('aria-expanded', String(opened)); });
-nav.querySelectorAll('a').forEach(a => a.addEventListener('click', closeMenu));
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.classList.contains('open')) { closeMenu(); menu.focus(); } });
-language.addEventListener('click', () => setLanguage(current === 'ru' ? 'en' : 'ru'));
-motion.addEventListener('click', () => { paused = !paused; updateMotion(); });
-window.matchMedia('(max-width: 850px)').addEventListener('change', closeMenu);
-document.documentElement.classList.add('js');
-[language, menu, motion].forEach(el => { el.hidden = false; });
-setLanguage(current);
-
+const hero = document.querySelector('.hero');
+const sculpture = hero.querySelector('.figure');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
-const art = document.querySelector('.art');
+let x = 0;
+let y = 0;
+let targetX = 0;
+let targetY = 0;
+hero.addEventListener('pointermove', event => {
+  if (event.pointerType === 'touch') return;
+  const bounds = hero.getBoundingClientRect();
+  targetX = (event.clientX - bounds.left) / bounds.width - 0.5;
+  targetY = (event.clientY - bounds.top) / bounds.height - 0.5;
+});
 
-function trackPointer(element, apply) {
-  let frame = 0;
-  let x = 0;
-  let y = 0;
+hero.addEventListener('pointerleave', () => {
+  targetX = 0;
+  targetY = 0;
+});
 
-  function reset() {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    apply(0, 0);
-  }
-
-  element.addEventListener('pointermove', event => {
-    if (paused || reducedMotion.matches || !finePointer.matches || event.pointerType === 'touch') return;
-    x = event.clientX;
-    y = event.clientY;
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const bounds = element.getBoundingClientRect();
-      apply((x - bounds.left) / bounds.width - .5, (y - bounds.top) / bounds.height - .5);
-    });
-  });
-  element.addEventListener('pointerleave', reset);
-  element.addEventListener('pointercancel', reset);
-  finePointer.addEventListener('change', reset);
-  reducedMotion.addEventListener('change', reset);
-  motion.addEventListener('click', reset);
+let heroFrame = 0;
+function renderParallax() {
+  x += (targetX - x) * 0.075;
+  y += (targetY - y) * 0.075;
+  const progress = Math.min(1, Math.max(0, -hero.getBoundingClientRect().top / hero.offsetHeight));
+  const reduce = reducedMotion.matches;
+  hero.style.setProperty('--px', (reduce ? 0 : x * 34) + 'px');
+  hero.style.setProperty('--py', (reduce ? 0 : y * 22) + 'px');
+  hero.style.setProperty('--tx', (reduce ? 0 : -x * 16) + 'px');
+  hero.style.setProperty('--ty', (reduce ? 0 : -y * 12) + 'px');
+  hero.style.setProperty('--sy', (reduce ? 0 : progress * 100) + 'px');
+  hero.style.setProperty('--exit', reduce ? 0 : progress * progress);
+  hero.style.setProperty('--scale', reduce ? 1 : 1 - progress * 0.12);
+  heroFrame = reduce ? 0 : requestAnimationFrame(renderParallax);
 }
 
-trackPointer(art, (x, y) => {
-  art.style.setProperty('--dx', x * 24 + 'px');
-  art.style.setProperty('--dy', y * 20 + 'px');
-});
-document.querySelectorAll('.service').forEach(card => {
-  trackPointer(card, (x, y) => {
-    card.style.setProperty('--rx', -y * 6 + 'deg');
-    card.style.setProperty('--ry', x * 6 + 'deg');
-  });
+renderParallax();
+
+reducedMotion.addEventListener('change', () => {
+  cancelAnimationFrame(heroFrame);
+  renderParallax();
 });
 
-if ('IntersectionObserver' in window) {
-  const reveal = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      if (!paused && !reducedMotion.matches) entry.target.classList.add('in-view');
-      reveal.unobserve(entry.target);
+// Read the shared timing settings once. Scene geometry is sampled only on input or resize.
+const motionSettings = getComputedStyle(document.documentElement);
+const followMs = parseFloat(motionSettings.getPropertyValue('--motion-follow'));
+const cues = [...document.querySelectorAll('#about .split, .service, .project, .process-grid, #contact')]
+  .map(element => ({
+    element,
+    tracksScroll: element.matches('.project, .process-grid'),
+    entered: false,
+    current: 0,
+    target: 0
+  }));
+
+let sceneFrame = 0;
+let measure = true;
+let previousTime = null;
+function paintScenes(time) {
+  sceneFrame = 0;
+  const dt = previousTime === null ? 0 : time - previousTime;
+  const blend = -Math.expm1(-dt / followMs);
+  previousTime = time;
+  const viewport = document.documentElement.clientHeight;
+  const scroll = window.scrollY;
+  const limit = document.documentElement.scrollHeight - viewport;
+  if (measure) {
+    for (const cue of cues) {
+      const bounds = cue.element.getBoundingClientRect();
+      cue.enter = bounds.top <= viewport * 0.98;
+      if (cue.tracksScroll) {
+        const from = scroll + bounds.top - viewport * 0.96;
+        const to = Math.min(limit, from + viewport * 0.88);
+        cue.target = Math.min(1, Math.max(0, (scroll - from) / Math.max(1, to - from)));
+      }
     }
-  });
-  document.querySelectorAll('.section h2, .projects article, .steps li, .faq details, .about p, .contact h2').forEach(el => reveal.observe(el));
-
-  const visibility = new IntersectionObserver(entries => {
-    for (const entry of entries) entry.target.classList.toggle('offscreen', !entry.isIntersecting);
-  });
-  visibility.observe(art);
-  visibility.observe(document.querySelector('.ticker'));
+    measure = false;
+  }
+  let following = false;
+  for (const cue of cues) {
+    if (!cue.entered && (cue.enter || reducedMotion.matches)) {
+      cue.entered = true;
+      cue.element.classList.add('entered');
+    }
+    if (!cue.tracksScroll || cue.current === cue.target) continue;
+    const gap = cue.target - cue.current;
+    cue.current = reducedMotion.matches || Math.abs(gap) < 0.0005
+      ? cue.target : cue.current + gap * blend;
+    cue.element.style.setProperty('--travel', cue.current.toFixed(5));
+    if (cue.current !== cue.target) following = true;
+  }
+  if (following) sceneFrame = requestAnimationFrame(paintScenes);
+  else previousTime = null;
 }
+
+function scheduleScenes() {
+  measure = true;
+  if (!sceneFrame) sceneFrame = requestAnimationFrame(paintScenes);
+}
+window.addEventListener('scroll', scheduleScenes, {passive: true});
+window.addEventListener('resize', scheduleScenes);
+window.addEventListener('pageshow', scheduleScenes);
+reducedMotion.addEventListener('change', scheduleScenes);
+if ('ResizeObserver' in window) new ResizeObserver(scheduleScenes).observe(document.body);
+document.documentElement.classList.add('motion-ready');
+// Flush initial styles once so deeper scenes never animate backwards on startup.
+document.querySelector('#contact .copy').getBoundingClientRect();
+document.documentElement.classList.add('motion-armed');
+scheduleScenes();
+
+
+const languageButton = document.querySelector('#lang');
+const translated = document.querySelectorAll('[data-en]');
+translated.forEach(element => { element.dataset.ru = element.textContent; });
+const russianAlt = sculpture.alt;
+const russianHeroLabel = hero.getAttribute('aria-label');
+
+function setLanguage(language) {
+  const english = language === 'en';
+  document.documentElement.lang = language;
+  languageButton.textContent = english ? 'RU' : 'EN';
+  languageButton.setAttribute('aria-label', english ? 'Switch to Russian' : 'Переключить на английский');
+  sculpture.alt = english ? 'Black stone sculpture with gold veins' : russianAlt;
+  hero.setAttribute('aria-label', english ? 'Watanabe Studio home' : russianHeroLabel);
+  translated.forEach(element => { element.textContent = element.dataset[language]; });
+}
+
+let initialLanguage = 'ru';
+try {
+  if (localStorage.getItem('watanabe-language') === 'en') initialLanguage = 'en';
+} catch {
+  // The switch also works when browser storage is unavailable.
+}
+setLanguage(initialLanguage);
+languageButton.addEventListener('click', () => {
+  const language = document.documentElement.lang === 'ru' ? 'en' : 'ru';
+  setLanguage(language);
+  try {
+    localStorage.setItem('watanabe-language', language);
+  } catch {
+    // Keep the selected language for this visit.
+  }
+});
